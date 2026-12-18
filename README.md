@@ -11,11 +11,13 @@ iar controalele apar discret doar când miști mouse-ul peste clip.
 
 ## Instalare
 
-1. Instalează [VLC](https://www.videolan.org/vlc/) (64-bit), dacă nu îl ai deja.
-2. Descarcă `Player.exe` de la [Releases](../../releases/latest).
-3. Dublu-clic pe `Player.exe` sau trage un film peste el.
+1. Descarcă `GrizzlyPlayer-Setup-x.y.exe` de la [Releases](../../releases/latest).
+2. Rulează-l. Nu are nevoie de drepturi de administrator și nici de VLC instalat:
+   motorul de redare e inclus.
+3. Pornește **Grizzly Player** din meniul Start sau de pe Desktop. Apare și în
+   „Deschide cu” pentru fișierele video și audio.
 
-Windows poate afișa o avertizare SmartScreen la prima pornire, pentru că exe-ul nu e semnat:
+Windows poate afișa o avertizare SmartScreen, pentru că installer-ul nu e semnat:
 „Mai multe informații” → „Rulează oricum”.
 
 ## Comenzi
@@ -43,9 +45,22 @@ pip install python-vlc pillow
 pythonw player.pyw "film.mkv"
 ```
 
-## Construire exe
+Din cod, player-ul folosește un VLC 64-bit instalat.
+
+## Construire setup
+
+Necesită [VLC](https://www.videolan.org/vlc/) 64-bit și [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```powershell
-pip install pyinstaller
-python -m PyInstaller --onefile --windowed --name Player --icon player.ico player.pyw
+pip install pyinstaller python-vlc pillow
+python -m PyInstaller --onedir --windowed --name GrizzlyPlayer --icon player.ico player.pyw
+# copiaza libvlc.dll, libvlccore.dll si folderul plugins din VLC in dist\GrizzlyPlayer\vlc
+& "C:\Program Files\VideoLAN\VLC\vlc-cache-gen.exe" dist\GrizzlyPlayer\vlc\plugins
+ISCC.exe /DAppDir=dist\GrizzlyPlayer installer.iss
 ```
+
+## Licențe
+
+Installer-ul include libVLC și pluginurile [VLC](https://www.videolan.org/), distribuite sub
+licențele LGPL 2.1 / GPL 2 (textul complet e în `vlc\COPYING.txt` din folderul instalat).
+Codul sursă VLC: <https://code.videolan.org/videolan/vlc>.

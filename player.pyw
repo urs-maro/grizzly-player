@@ -1,4 +1,4 @@
-"""
+﻿"""
 Player video minimal, fara chenar. Fereastra ia exact forma clipului.
 Motor: libVLC (toate formatele video/audio si toate subtitrarile: SRT, ASS/SSA,
 VTT, SUB/IDX, SMI, TTML, PGS, DVB, subtitrari incorporate in MKV/MP4 etc.)
@@ -23,11 +23,16 @@ from tkinter import filedialog
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-# --- gaseste libVLC instalat ---------------------------------------------------
-for _d in (r"C:\Program Files\VideoLAN\VLC", r"C:\Program Files (x86)\VideoLAN\VLC"):
+# --- gaseste libVLC: intai cel inclus langa program, apoi un VLC instalat --------
+_here = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+for _d in (os.path.join(_here, "vlc"), getattr(sys, "_MEIPASS", _here) + r"\vlc",
+           r"C:\Program Files\VideoLAN\VLC", r"C:\Program Files (x86)\VideoLAN\VLC"):
     if os.path.isfile(os.path.join(_d, "libvlc.dll")):
         os.add_dll_directory(_d)
-        os.environ.setdefault("PYTHON_VLC_MODULE_PATH", _d)
+        os.environ["PATH"] = _d + os.pathsep + os.environ.get("PATH", "")
+        os.environ["PYTHON_VLC_LIB_PATH"] = os.path.join(_d, "libvlc.dll")
+        os.environ["PYTHON_VLC_MODULE_PATH"] = os.path.join(_d, "plugins")
+        os.environ["VLC_PLUGIN_PATH"] = os.path.join(_d, "plugins")
         break
 import vlc  # noqa: E402
 
@@ -164,7 +169,7 @@ def make_icon(kind, px, color, font_path):
 class Player:
     def __init__(self, path=None):
         self.root = tk.Tk()
-        self.root.title("Player")
+        self.root.title("Grizzly Player")
         self.root.configure(bg="black")
         self.root.overrideredirect(True)            # fara chenar / bara de titlu
         self.k = self.root.winfo_fpixels("1i") / 96.0   # scalare DPI
