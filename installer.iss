@@ -4,7 +4,7 @@
 #ifndef AppDir
   #define AppDir "dist\GrizzlyPlayer"
 #endif
-#define AppVer "1.1"
+#define AppVer "1.2"
 
 [Setup]
 AppId={{4C37A7D1-0552-4B43-9158-D7507CF7D798}

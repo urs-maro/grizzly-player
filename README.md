@@ -8,6 +8,13 @@ iar controalele apar discret doar când miști mouse-ul peste clip.
 - **Toate subtitrările**: SRT, ASS/SSA (cu stiluri), VTT, SUB/IDX, SMI, TTML, PGS și cele incluse în fișier.
   O subtitrare cu același nume ca filmul se încarcă automat.
 - **Controale la hover**: înapoi 10 s, play / pauză, stop, repetare și o bară subțire de progres
+- **Redimensionare din orice margine sau colț**: fereastra păstrează proporțiile clipului, fără dungi negre
+- **Coadă de redare**: trage fișiere sau foldere pe player ori deschide mai multe deodată.
+  Lista apare doar când sunt cel puțin două clipuri; are butoane anterior / următor și repetare pentru toată coada.
+  Fișierele deschise din Explorer cât timp player-ul rulează intră în coada lui.
+- **Audio și ferestre mici**: la MP3/FLAC/M4A se afișează coperta din fișier (sau `cover.jpg` din folder),
+  altfel ursul Grizzly. Când fereastra e mică, controalele rămân mereu vizibile.
+- **Bara de activități**: butoane anterior / play-pauză / următor în miniatura ferestrei minimizate
 
 ## Instalare
 
@@ -29,12 +36,16 @@ Windows poate afișa o avertizare SmartScreen, pentru că installer-ul nu e semn
 | Volum | Rotița mouse-ului, ↑ / ↓ |
 | Mărimea ferestrei | Ctrl + rotița |
 | Mută fereastra | Trage cu mouse-ul |
+| Redimensionare proporțională | Trage de margini sau colțuri |
+| Adaugă la coadă | Trage fișiere pe player |
+| Clipul următor / anterior | N / P |
+| Arată / ascunde coada | L |
 | Ecran complet | Dublu-clic sau F |
 | Meniu (fișier, subtitrare, piste) | Clic-dreapta |
 | Deschide fișier | O |
 | Încarcă subtitrare | S |
 | Pista de subtitrare / audio următoare | V / A |
-| Repetare | R |
+| Repetare (oprită / toată coada / clipul curent) | R |
 | Fără sonor | M |
 | Ieșire din ecran complet / închide | Esc |
 
@@ -53,8 +64,9 @@ Necesită [VLC](https://www.videolan.org/vlc/) 64-bit și [Inno Setup 6](https:/
 
 ```powershell
 pip install pyinstaller python-vlc pillow
-python -m PyInstaller --onedir --windowed --name GrizzlyPlayer --icon player.ico player.pyw
+python -m PyInstaller --onedir --windowed --name GrizzlyPlayer --icon player.ico --add-data "assets\bear.png;assets" player.pyw
 # copiaza libvlc.dll, libvlccore.dll si folderul plugins din VLC in dist\GrizzlyPlayer\vlc
+# (vlc-cache-gen trebuie rulat DUPA copiere, altfel prima pornire scaneaza toate pluginurile)
 & "C:\Program Files\VideoLAN\VLC\vlc-cache-gen.exe" dist\GrizzlyPlayer\vlc\plugins
 ISCC.exe /DAppDir=dist\GrizzlyPlayer installer.iss
 ```
