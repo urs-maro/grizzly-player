@@ -112,6 +112,126 @@ def push_layered(hwnd, img, x, y, alpha):
     _u32.ReleaseDC(None, screen)
 
 
+_WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+
+class _WNDCLASSEXW(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT), ("lpfnWndProc", _WNDPROC),
+                ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int), ("hInstance", wt.HINSTANCE),
+                ("hIcon", wt.HICON), ("hCursor", wt.HANDLE), ("hbrBackground", wt.HBRUSH),
+                ("lpszMenuName", wt.LPCWSTR), ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HICON)]
+
+
+_u32.DefWindowProcW.restype = ctypes.c_ssize_t
+_u32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+_u32.CreateWindowExW.restype = wt.HWND
+_u32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int,
+                                 ctypes.c_int, ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+_u32.LoadCursorW.restype = wt.HANDLE
+_u32.LoadCursorW.argtypes = [wt.HINSTANCE, ctypes.c_void_p]
+_u32.SetCursor.argtypes = [wt.HANDLE]
+_u32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+_u32.SetCapture.argtypes = [wt.HWND]
+_u32.DestroyWindow.argtypes = [wt.HWND]
+_u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+
+
+class _Ev:
+    def __init__(self, x, y, left_down=False):
+        pt = wt.POINT()
+        _u32.GetCursorPos(ctypes.byref(pt))
+        self.x, self.y, self.x_root, self.y_root, self.left_down = x, y, pt.x, pt.y, left_down
+
+
+class OverlayWindow:
+    """Fereastra popup Win32 stratificata (transparenta per-pixel), detinuta de fereastra player-ului.
+    Mesajele ei sunt livrate de bucla de evenimente Tk (acelasi fir)."""
+    _registered = False
+
+    def __init__(self, player):
+        self.p = player
+        self.hwnd = None
+        self.queue = []
+        self._proc = _WNDPROC(self._wndproc)       # pastram referinta, altfel e colectata
+        self.cur_arrow = _u32.LoadCursorW(None, 32512)
+        self.cur_hand = _u32.LoadCursorW(None, 32649)
+        hinst = ctypes.windll.kernel32.GetModuleHandleW(None)
+        self.cls = "GrizzlyPlayerOverlay"
+        wc = _WNDCLASSEXW(ctypes.sizeof(_WNDCLASSEXW), 0, self._proc, 0, 0, hinst,
+                          None, self.cur_arrow, None, None, self.cls, None)
+        ctypes.windll.user32.RegisterClassExW(ctypes.byref(wc))
+        self.hinst = hinst
+
+    def _ensure(self):
+        owner = self.p.root_hwnd()
+        if self.hwnd and self.owner == owner:
+            return
+        if self.hwnd:
+            _u32.DestroyWindow(self.hwnd)
+        # WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE ; WS_POPUP
+        self.hwnd = _u32.CreateWindowExW(0x80000 | 0x80 | 0x08000000, self.cls, "", 0x80000000,
+                                         0, 0, 1, 1, owner, None, self.hinst, None)
+        self.owner = owner
+
+    def show(self):
+        self._ensure()
+        self.p._render()
+        _u32.ShowWindow(self.hwnd, 4)               # SW_SHOWNOACTIVATE
+
+    def hide(self):
+        if self.hwnd:
+            _u32.ShowWindow(self.hwnd, 0)
+
+    def destroy(self):
+        if self.hwnd:
+            _u32.DestroyWindow(self.hwnd)
+            self.hwnd = None
+
+    def pump(self):
+        """Ruleaza din bucla Tk: proceseaza evenimentele primite de fereastra."""
+        q, self.queue = self.queue, []
+        moves = [e for k, e in q if k == "move"]
+        for kind, e in q:
+            if kind == "move":
+                if e is not moves[-1]:
+                    continue                        # pastram doar ultima miscare
+                self.p._ov_motion(e)
+            elif kind == "down":
+                self.p._ov_press(e)
+            elif kind == "up":
+                self.p._ov_release(e)
+            elif kind == "menu":
+                self.p._menu(e)
+
+    def _wndproc(self, hwnd, msg, wp, lp):
+        # Atentie: aici NU apelam Tk (tkinter nu suporta reintrarea); doar punem in coada.
+        try:
+            x = ctypes.c_short(lp & 0xFFFF).value
+            y = ctypes.c_short((lp >> 16) & 0xFFFF).value
+            if msg == 0x0200:                       # WM_MOUSEMOVE
+                self.queue.append(("move", _Ev(x, y, bool(wp & 1))))
+                return 0
+            if msg == 0x0201:                       # WM_LBUTTONDOWN
+                _u32.SetCapture(hwnd)
+                self.queue.append(("down", _Ev(x, y, True)))
+                return 0
+            if msg == 0x0202:                       # WM_LBUTTONUP
+                _u32.ReleaseCapture()
+                self.queue.append(("up", _Ev(x, y)))
+                return 0
+            if msg == 0x0205:                       # WM_RBUTTONUP
+                self.queue.append(("menu", _Ev(x, y)))
+                return 0
+            if msg == 0x0020:                       # WM_SETCURSOR
+                _u32.SetCursor(self.cur_hand if self.p.hover else self.cur_arrow)
+                return 1
+            if msg == 0x0021:                       # WM_MOUSEACTIVATE -> nu fura focusul
+                return 3
+        except Exception:
+            pass
+        return _u32.DefWindowProcW(hwnd, msg, wp, lp)
+
+
 # =============================================================================
 # Iconite vectoriale, desenate cu antialiasing
 # =============================================================================
@@ -226,33 +346,23 @@ class Player:
                 "a": make_icon(name, px, ACCENT, self.font_path),
             }
 
-        o = self.ov = tk.Toplevel(self.root)
-        o.overrideredirect(True)
-        o.transient(self.root)
-        o.configure(bg="black")
-        o.geometry("10x10+0+0")
-        o.update_idletasks()
-        self._ensure_layered()
-        o.withdraw()
+        # fereastra controalelor e o fereastra Win32 proprie (nu Tk), stratificata
+        self.ov = OverlayWindow(self)
+        self.ov_w = 1
+        self.root.after(15, self._pump)
         self.ov_visible = False
         self.ov_alpha = 0.0
         self.ov_target = 0.0
         self.fading = False
 
-        o.bind("<Motion>", self._ov_motion)
-        o.bind("<Leave>", lambda e: self._set_hover(None))
-        o.bind("<ButtonPress-1>", self._ov_press)
-        o.bind("<B1-Motion>", self._ov_drag)
-        o.bind("<ButtonRelease-1>", self._ov_release)
-        o.bind("<Double-Button-1>", lambda e: None)
-        o.bind("<Button-3>", self._menu)
+    def _pump(self):
+        try:
+            self.ov.pump()
+        finally:
+            self.root.after(15, self._pump)
 
-    def _ensure_layered(self):
-        """Fereastra reala Win32 a stratului de control trebuie sa fie WS_EX_LAYERED."""
-        self.ov_hwnd = _u32.GetParent(self.ov.winfo_id()) or self.ov.winfo_id()
-        st = _u32.GetWindowLongW(self.ov_hwnd, -20)
-        if not st & 0x80000:
-            _u32.SetWindowLongW(self.ov_hwnd, -20, st | 0x80000 | 0x80)   # LAYERED | TOOLWINDOW
+    def root_hwnd(self):
+        return _u32.GetAncestor(self.root.winfo_id(), 2)
 
     def _layout(self, w):
         """Pozitiile elementelor in fereastra de control."""
@@ -276,14 +386,14 @@ class Player:
         return None
 
     def _render(self):
-        if not self.ov_visible:
+        if not self.ov_visible or not self.ov.hwnd:
             return
         k, H = self.k, self.OH
         x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
         w, h = self.root.winfo_width(), self.root.winfo_height()
         H = min(H, h)
         self.ov_w = w
-        self.ov.geometry(f"{w}x{H}+{x}+{y + h - H}")
+        self.ov_pos = (x, y + h - H, w, H)
 
         # gradient discret: transparent sus, umbra fina jos
         col = Image.linear_gradient("L").resize((1, H))
@@ -346,16 +456,13 @@ class Player:
             d.text((w - L["pad"], L["btns"]["play"][1]), txt, font=self.time_font,
                    fill=(255, 255, 255, 190), anchor="rm")
 
-        self._ensure_layered()
-        push_layered(self.ov_hwnd, img, x, y + h - H, self.ov_alpha * 255)
+        push_layered(self.ov.hwnd, img, x, y + h - H, self.ov_alpha * 255)
 
     def show_overlay(self):
         self.root.configure(cursor="")
         if not self.ov_visible:
-            self.ov.deiconify()
-            self.ov.lift()
             self.ov_visible = True
-            self._render()
+            self.ov.show()
         self._fade_to(1.0)
 
     def hide_overlay(self):
@@ -376,8 +483,9 @@ class Player:
         else:
             self.ov_alpha = max(self.ov_target, self.ov_alpha - step)
         if self.ov_alpha <= 0:
-            self.ov.withdraw()
+            self.ov.hide()
             self.ov_visible = False
+            self.hover = None
         else:
             self._render()
         if self.ov_alpha != self.ov_target:
@@ -389,13 +497,12 @@ class Player:
     def _set_hover(self, h):
         if h != self.hover:
             self.hover = h
-            self.ov.configure(cursor="hand2" if h else "")
             self._render()
 
     def _ov_motion(self, e):
         self._activity()
         self._set_hover(self._hit(e.x, e.y))
-        if self.seeking:
+        if e.left_down:
             self._ov_drag(e)
 
     def _bar_pos(self, x):
@@ -690,6 +797,10 @@ class Player:
                 self.hide_overlay()
             if not inside:
                 self.root.configure(cursor="")
+            if self.hover and not self.seeking and getattr(self, "ov_pos", None):
+                ox, oy, ow, oh = self.ov_pos
+                if not (ox <= ptr[0] < ox + ow and oy <= ptr[1] < oy + oh):
+                    self._set_hover(None)       # mouse-ul a iesit din zona controalelor
 
             st = self.mp.get_state()
             if st == vlc.State.Playing and not self.fullscreen:
@@ -716,6 +827,7 @@ class Player:
         self.mp.stop()
         self.mp.release()
         self.vlc.release()
+        self.ov.destroy()
         self.root.destroy()
 
     def run(self):
