@@ -1,0 +1,86 @@
+# Construieste setup-ul pe serverele GitHub si il ataseaza la release.
+# Porneste singur la un tag nou (ex. v1.3) sau manual din tab-ul Actions,
+# unde poti alege un tag existent (ex. v1.2).
+name: Setup
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag-ul release-ului (ex. v1.2)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  VLC_VER: "3.0.24"
+  VLC_SHA256: "fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323"
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    steps:
+      - name: Alege tag-ul
+        id: tag
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "ver=$($tag.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instaleaza dependentele
+        run: python -m pip install pyinstaller==6.22.3 python-vlc==3.0.21203 pillow==13.0.0
+
+      - name: Construieste exe-ul
+        run: python -m PyInstaller --noconfirm --onedir --windowed --name GrizzlyPlayer --icon player.ico --add-data "assets\bear.png;assets" player.pyw
+
+      - name: Adauga VLC
+        shell: pwsh
+        run: |
+          $zip = "vlc.zip"
+          Invoke-WebRequest "https://download.videolan.org/pub/videolan/vlc/$env:VLC_VER/win64/vlc-$env:VLC_VER-win64.zip" -OutFile $zip
+          $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:VLC_SHA256) { throw "Checksum VLC gresit: $h" }
+          Expand-Archive $zip -DestinationPath vlcx
+          $src = "vlcx\vlc-$env:VLC_VER"
+          $dst = "dist\GrizzlyPlayer\vlc"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item "$src\libvlc.dll", "$src\libvlccore.dll", "$src\AUTHORS.txt", "$src\COPYING.txt" $dst
+          Copy-Item "$src\plugins" $dst -Recurse
+          # cache-ul de pluginuri se face DUPA copiere, altfel prima pornire scaneaza tot
+          & "$src\vlc-cache-gen.exe" "$dst\plugins"
+          if (-not (Test-Path "$dst\plugins\plugins.dat")) { throw "plugins.dat lipseste" }
+
+      - name: Construieste setup-ul
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppDir=dist\GrizzlyPlayer" "/DAppVer=${{ steps.tag.outputs.ver }}" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC a esuat" }
+
+      - name: Ataseaza la release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.tag.outputs.tag }}"
+          $file = "Output\GrizzlyPlayer-Setup-${{ steps.tag.outputs.ver }}.exe"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $file --repo $env:GITHUB_REPOSITORY --title "Grizzly Player $tag" --generate-notes
+          } else {
+            gh release upload $tag $file --repo $env:GITHUB_REPOSITORY --clobber
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Atasarea a esuat" }

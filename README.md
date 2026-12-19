@@ -60,6 +60,16 @@ Din cod, player-ul folosește un VLC 64-bit instalat.
 
 ## Construire setup
 
+### Automat, pe GitHub
+
+Setup-ul se construiește singur pe serverele GitHub (`.github/workflows/release.yml`)
+și se atașează la release:
+
+- la fiecare tag nou: `git tag v1.3; git push origin v1.3`;
+- sau manual, pentru un tag existent: tab-ul **Actions → Setup → Run workflow**.
+
+### Local
+
 Necesită [VLC](https://www.videolan.org/vlc/) 64-bit și [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ```powershell
